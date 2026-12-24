@@ -1,0 +1,9 @@
+{
+  "name": "ckb-cycles-action",
+  "private": true,
+  "description": "Installs the pinned ckb-cycle-tools the Action runs. Not published.",
+  "license": "MIT",
+  "dependencies": {
+    "ckb-cycle-tools": "1.8.0"
+  }
+}

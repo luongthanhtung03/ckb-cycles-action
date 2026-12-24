@@ -1,0 +1,102 @@
+name: Self-test
+
+# Runs this repository's action.yml (uses: ./) against fixture/: three ckb-debugger
+# mock transactions with their lock script inline (two accept, one rejects with
+# exit 5), so nothing is built. On a pull request the base is measured too and,
+# for a PR from a branch of this repository, the sticky comment is posted.
+on:
+  push:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: self-test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: ./
+        id: cycles
+        with:
+          config: fixture/cycles.json
+          # Nothing to build: the binaries are inside the mocks. A command still runs
+          # on both checkouts, to exercise the input.
+          build: test -f fixture/cycles.json
+          toolchain: node --version
+          fail-above: 5
+      - name: Check the outputs
+        shell: bash
+        env:
+          REPORT: ${{ steps.cycles.outputs.report }}
+          MARKDOWN: ${{ steps.cycles.outputs.markdown }}
+          FAILED: ${{ steps.cycles.outputs.failed }}
+        run: |
+          test "$FAILED" = false || { echo "::error::failed is '$FAILED', expected false"; exit 1; }
+          test "$(head -n 1 "$MARKDOWN")" = '<!-- ckb-cycles-report -->'
+          for name in "light spend" "heavy spend" "empty args rejected"; do
+            grep -q "$name" "$MARKDOWN" || { echo "::error::'$name' is not in the markdown"; exit 1; }
+          done
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const rows = r.scenarios.map((s) => [s.name, s.groups.map((g) => g.cycles).join(",")]);
+            console.log(rows);
+            if (r.scenarios.length !== 3 || r.scenarios.some((s) => s.error)) process.exit(1);
+          ' "$REPORT"
+
+  # A threshold crossed, with informational: the failed output is "true" and the job
+  # still passes. With no base, the rejecting scenario is a new group that does not
+  # accept, which fail-on-result-change counts as a result change.
+  informational:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: ./
+        id: cycles
+        with:
+          config: fixture/cycles.json
+          base-ref: ""
+          comment: false
+          fail-on-result-change: true
+          informational: true
+      - name: Check the verdict
+        shell: bash
+        env:
+          FAILED: ${{ steps.cycles.outputs.failed }}
+        run: test "$FAILED" = true || { echo "::error::failed is '$FAILED', expected true"; exit 1; }
+
+  # The comment half refuses a file that is not a cycle report, with a warning and
+  # no API call: it needs no token and no pull request.
+  comment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./comment
+        with:
+          markdown: README.md
+          pr: ""
+          head-sha: ""

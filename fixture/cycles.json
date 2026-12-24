@@ -1,0 +1,7 @@
+{
+  "scenarios": [
+    { "name": "light spend", "mock": "mocks/tests.test_light_spend.json" },
+    { "name": "heavy spend", "mock": "mocks/tests.test_heavy_spend.json" },
+    { "name": "empty args rejected", "mock": "mocks/tests.test_empty_args_rejected.json" }
+  ]
+}
