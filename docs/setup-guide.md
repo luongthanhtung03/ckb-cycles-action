@@ -12,9 +12,16 @@ file, and a pull request to try it.
 
 - A ckb-script-templates workspace with at least one contract in `contracts/`
   and its test in `tests/src/tests.rs` (what `make generate` writes).
-- `make build` and `make test` pass on your machine. That needs Rust with the
-  `riscv64imac-unknown-none-elf` target, clang 16 or later, and a C compiler
-  for ckb-testtool (Linux or macOS).
+- `make build` and `make test` pass on your machine (Linux or macOS). That
+  needs:
+  - Rust with the `riscv64imac-unknown-none-elf` target (`make prepare` adds
+    it);
+  - clang 16 or later with its LLVM tools: the template's `scripts/find_clang`
+    looks for `llvm-strip` (unversioned, or `-19` to `-22`), and the build
+    calls `llvm-ar`. On Debian or Ubuntu, `sudo apt-get install clang llvm`
+    (Ubuntu 24.04 gives clang 18, which works); without `llvm` the build stops
+    with `Cannot find clang of version 16+!`;
+  - a C compiler for ckb-testtool (`build-essential`).
 - Node.js 20 or later (for `npx`).
 - For the local table in step 2 only: `ckb-debugger` on your PATH. On Linux
   x86_64:
@@ -134,14 +141,18 @@ the variable `CKB_CYCLES_MOCKS` is set, and does nothing otherwise.
    cycles.json: 1 scenario(s), 1 binary (my-lock)
    ...
    SCENARIO            GROUP         SCRIPT   RESULT  CYCLES
-   tests.test_my_lock  input.0.lock  my-lock  ok       7,248
+   tests.test_my_lock  input.0.lock  my-lock  ok       7,187
 
-   tests.test_my_lock input.0.lock: costliest functions (self cycles): ckb_std::syscalls::native::debug 558, _start 509, memcpy 206
+   tests.test_my_lock input.0.lock: costliest functions (self cycles): ckb_std::syscalls::native::debug 555, _start 509, memcpy 206
    ```
 
    That is the untouched contract `make generate` writes (here named
    `my-lock`). The last line lists its costliest functions, read from the
-   `<name>.debug` copy that `make build` keeps.
+   `<name>.debug` copy that `make build` keeps. Your numbers can differ by a
+   few dozen cycles with another Rust version.
+
+   The first run takes a few minutes: `cargo test` compiles ckb-testtool, and
+   `npx` downloads ckb-cycle-tools once.
 
 If you only want the file, `make cycles-config` stops after `scan`.
 
@@ -215,22 +226,25 @@ that are meant to be rejected, so leave it off if you have those.
    request, and in the job summary (Actions tab, the run, **Summary**). Each
    push updates the same comment.
 
-A pull request that adds a 20,000-step loop to the generated `my-lock`, with
+A pull request that adds a 20,000-step loop to the generated `my-lock` (the
+change in the [video script](video-script.md#the-change-for-step-4)), with
 `fail-above: 5`:
 
 > ### Cycle report
 >
-> 1 over the 5% threshold, 1 of 1 script group changed (`c753dc9` → `0f3aad8`).
+> 1 over the 5% threshold, 1 of 1 script group changed (`e2de6c0` → `75e2fc3`).
 >
 > | Scenario | Group | Script | Base | Head | Δ | Δ% | |
 > |---|---|---|---:|---:|---:|---:|---|
-> | tests.test\_my\_lock | `input.0.lock` | my-lock | 7,248 | 167,287 | +160,039 | +2208.04% | **over 5%** |
+> | tests.test\_my\_lock | `input.0.lock` | my-lock | 7,187 | 167,226 | +160,039 | +2226.78% | **over 5%** |
 >
 > <details><summary>Functions in tests.test_my_lock · <code>input.0.lock</code> (my-lock): 1 function changed</summary>
 >
 > | Function | Base self | Head self | Δ |
 > |---|---:|---:|---:|
-> | \_\_ckb\_std\_main | 72 | 160,096 | +160,024 |
+> | \_\_ckb\_std\_main | 71 | 160,095 | +160,024 |
+>
+> Differential flamegraph: <code>tests.test_my_lock__input.0.lock.svg</code> in the run's flamegraphs (width: head cycles; red rose, blue fell, by call path).
 >
 > </details>
 
@@ -246,8 +260,11 @@ What each column means:
 | last | What needs attention: `over 5%`, `RESULT CHANGED: ok → exit 7 (accepted on the base, rejects now)`, `NEW, DOES NOT ACCEPT: exit 5`, `new`, `REMOVED`, `NOT COMPARED: ...`. Rows with a note come first, in bold. |
 
 Under the table, a folded block per changed group lists the functions whose
-own cycles changed (from `--functions` in step 2). Groups that did not change
-are folded under "unchanged groups". The small lines at the end name the
+own cycles changed (from `--functions` in step 2), and names its differential
+flamegraph: an SVG in the run's `ckb-cycles-flamegraphs` artifact (download it
+from the run page). To show it in the comment itself, see
+[the flamegraph in the comment](#the-flamegraph-in-the-comment) below. Groups
+that did not change are folded under "unchanged groups". The small lines at the end name the
 ckb-debugger, toolchain and ckb-cycle-tools that measured each side.
 
 When the check fails, the comment says why: a group over the threshold, a
@@ -275,17 +292,95 @@ explains the split.
 `@v1` moves to each new `v1.x.y`. To pin one release, use its commit:
 
 ```bash
-git ls-remote https://github.com/luongthanhtung03/ckb-cycles-action 'refs/tags/v1.0.0^{}'
+git ls-remote https://github.com/luongthanhtung03/ckb-cycles-action 'refs/tags/v1.1.0^{}'
 ```
 
-and write `uses: luongthanhtung03/ckb-cycles-action@<that sha> # v1.0.0`.
+and write `uses: luongthanhtung03/ckb-cycles-action@<that sha> # v1.1.0`
+(and the same sha for `ckb-cycles-action/comment@<that sha>`, if you use it).
 
-### Which functions changed (pending)
+### The flamegraph in the comment
 
-`--functions` in step 2 already records each contract's costliest functions,
-and the comment lists the ones whose cycles changed. A differential flamegraph (base against head, in one picture) comes with
-ckb-cycle-tools 1.9.0, which is not released yet. This guide will say how to
-turn it on when it is.
+The setup above already writes a differential flamegraph for each script
+group (`--functions` in step 2 is what makes it possible): one picture of the
+head, frames matched by call path, red where cycles rose and blue where they
+fell. It goes in the run's `ckb-cycles-flamegraphs` artifact, and the comment
+names the file, because GitHub shows no image from an artifact in a comment.
+
+To show the flamegraph of the group that changed most inside the comment, the
+[`comment` sub-action](../README.md#the-flamegraph-in-the-comment-flamegraph-branch)
+commits the SVGs to a branch of your repository (`flamegraph-branch`) and
+embeds them from there. That needs `contents: write`, which must never be in
+the job that runs the PR's build. So it takes two jobs: one measures with a
+read-only token, the other posts. Replace `.github/workflows/cycles.yml` from
+step 3 with:
+
+```yaml
+name: Cycles
+on: pull_request
+permissions: {}
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read                  # all the PR's build can get
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install clang, llvm and the RISC-V target
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm
+          rustup target add riscv64imac-unknown-none-elf
+      - run: make cycles-config
+      - uses: luongthanhtung03/ckb-cycles-action@v1
+        with:
+          build: make build
+          base-config: head
+          fail-above: 5
+          toolchain: rustc -V
+          comment: false              # the comment job posts it
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}       # a crossed threshold still gets its comment
+        with:
+          name: cycle-report
+          path: |
+            ${{ runner.temp }}/ckb-cycles/comment.md
+            ${{ runner.temp }}/ckb-cycles/head.json
+            ${{ runner.temp }}/ckb-cycles/base.json
+          if-no-files-found: ignore
+          retention-days: 1
+  comment:
+    needs: report
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: write                 # the flamegraph branch: this job only
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: download
+        continue-on-error: true       # no artifact: the build failed before the report
+        with:
+          name: cycle-report
+          path: ${{ runner.temp }}/cycle-report
+      - if: steps.download.outcome == 'success'
+        uses: luongthanhtung03/ckb-cycles-action/comment@v1
+        with:
+          markdown: ${{ runner.temp }}/cycle-report/comment.md
+          flamegraph-branch: ckb-cycles-flamegraphs
+          base-report: ${{ runner.temp }}/cycle-report/base.json
+          head-report: ${{ runner.temp }}/cycle-report/head.json
+```
+
+The comment job renders the SVGs itself from the two report files, checks
+them, and commits them under `pr-<number>/<head sha>/` of the branch, which it
+creates (with no history) on the first run. It never runs code from the PR. The
+image is loaded from `raw.githubusercontent.com` without credentials, so it
+shows in public repositories only. The
+[README](../README.md#the-flamegraph-in-the-comment-flamegraph-branch)
+explains each check, and how to do the same for PRs from forks.
 
 ## Troubleshooting
 
@@ -299,10 +394,16 @@ turn it on when it is.
 | `could not post the cycle report comment (read-only token?)` | The workflow lacks `pull-requests: write`, or the PR comes from a fork (its token is read-only). Add the permission, or use the fork setup above. The table is still in the job summary. |
 | `the build failed on the base commit` | `make build` fails on the PR's base, so the base has nothing to compare. Every group shows `NOT COMPARED` and a threshold fails the check. Fix the base, or set `informational: true` for that PR. |
 | `NOT COMPARED: ...` on a PR that adds a contract | The base did not build that contract, so its groups have nothing to compare against, and a threshold fails on them. Set `allow-removed: true`, or accept the failure on that one PR. |
+| `...; the comment shows no flamegraph inline` (or `links no flamegraph inline`) in the comment job | The text before it says why, most often `could not write to the repository (the job needs permissions: contents: write)` or `flamegraph-branch is the default branch`. The comment is posted without the image; the SVGs are still in the `ckb-cycles-flamegraphs` artifact. |
 | `install ckb-debugger yourself on ...` | The job does not run on Linux x86_64. Use `runs-on: ubuntu-latest`, or put `ckb-debugger` on PATH in an earlier step. |
 | `git fetch` of the base fails in a private repository | With `persist-credentials: false` the Action's fetch has no credentials. Add `fetch-depth: 0` under the checkout's `with:`. |
 
 The outputs above come from a fresh ckb-script-templates workspace
-(`cargo generate`, then `make generate`) on Linux, with Rust 1.95, clang 19
-and ckb-debugger 1.1.2: steps 1 and 2 as written, and the Action's base/head
-comparison run by hand with the same commands it runs.
+(`cargo generate gh:nervosnetwork/ckb-script-templates workspace`, then
+`make generate CRATE=my-lock`) on Ubuntu 24.04, with Rust 1.101.0, clang 18.1.3
+and ckb-debugger 1.1.2: steps 1 and 2 as written, the step 4 change from the
+[video script](video-script.md#the-change-for-step-4), and the Action's
+base/head comparison run by hand with the same commands it runs. Both workflow
+files pass actionlint 1.7.12. What only a real run on GitHub shows (the comment
+being posted, the flamegraph branch and the inline image) was not part of that
+check.
