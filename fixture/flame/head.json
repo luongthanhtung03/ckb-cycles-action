@@ -1,0 +1,152 @@
+{
+  "tool": "ckb-cycles",
+  "version": 1,
+  "scenarios": [
+    {
+      "name": "light spend",
+      "groups": [
+        {
+          "selector": "input.0.lock",
+          "role": "lock",
+          "script": "args-loop",
+          "codeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
+          "hashType": "type",
+          "result": 0,
+          "cycles": 29000,
+          "functions": [
+            {
+              "name": "_start",
+              "self": 300,
+              "total": 29000
+            },
+            {
+              "name": "main",
+              "self": 0,
+              "total": 28700
+            },
+            {
+              "name": "hash_args",
+              "self": 0,
+              "total": 21300
+            },
+            {
+              "name": "blake2b_update",
+              "self": 19500,
+              "total": 19500
+            },
+            {
+              "name": "verify",
+              "self": 5000,
+              "total": 5000
+            },
+            {
+              "name": "load_args",
+              "self": 2400,
+              "total": 2400
+            },
+            {
+              "name": "blake2b_final",
+              "self": 1800,
+              "total": 1800
+            }
+          ],
+          "stacks": [
+            [
+              "_start;main;load_args",
+              2400
+            ],
+            [
+              "_start;main;hash_args;blake2b_update",
+              19500
+            ],
+            [
+              "_start;main;hash_args;blake2b_final",
+              1800
+            ],
+            [
+              "_start;main;verify",
+              5000
+            ],
+            [
+              "_start",
+              300
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "heavy spend",
+      "groups": [
+        {
+          "selector": "input.0.lock",
+          "role": "lock",
+          "script": "args-loop",
+          "codeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
+          "hashType": "type",
+          "result": 0,
+          "cycles": 94700,
+          "functions": [
+            {
+              "name": "_start",
+              "self": 300,
+              "total": 94700
+            },
+            {
+              "name": "main",
+              "self": 0,
+              "total": 94400
+            },
+            {
+              "name": "hash_args",
+              "self": 0,
+              "total": 79800
+            },
+            {
+              "name": "blake2b_update",
+              "self": 78000,
+              "total": 78000
+            },
+            {
+              "name": "load_args",
+              "self": 9600,
+              "total": 9600
+            },
+            {
+              "name": "verify",
+              "self": 5000,
+              "total": 5000
+            },
+            {
+              "name": "blake2b_final",
+              "self": 1800,
+              "total": 1800
+            }
+          ],
+          "stacks": [
+            [
+              "_start;main;load_args",
+              9600
+            ],
+            [
+              "_start;main;hash_args;blake2b_update",
+              78000
+            ],
+            [
+              "_start;main;hash_args;blake2b_final",
+              1800
+            ],
+            [
+              "_start;main;verify",
+              5000
+            ],
+            [
+              "_start",
+              300
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

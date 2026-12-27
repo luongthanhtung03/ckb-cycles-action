@@ -10,7 +10,7 @@ result changed (it accepted and now rejects, or the reverse) is listed first,
 in bold. Thresholds can fail the check.
 
 It runs `ckb-cycles` from [ckb-cycle-tools](https://github.com/luongthanhtung03/ckb-cycle-tools),
-installed from npm at a pinned version (1.8.0, with every dependency locked by
+installed from npm at a pinned version (1.9.0, with every dependency locked by
 `package-lock.json`). Each `v1.x.y` release of this Action says which
 ckb-cycle-tools it runs; `v1` moves to the latest of them.
 
@@ -156,6 +156,113 @@ next PR after it is merged. The same split also works as two jobs of one
 `pull_request` workflow (upload, then `needs:` and download) for PRs from your
 own branches, so the build never shares a runner with the comment token.
 
+## The flamegraph in the comment: `flamegraph-branch`
+
+For each script group that both reports profiled (a binary with `"symbols"` or
+`"map"` in cycles.json), the Action writes a differential flamegraph: a
+flamegraph of the head, frames matched by call path and coloured by change
+(red where cycles rose, blue where they fell, grey where unchanged). By
+default they go in the `ckb-cycles-flamegraphs` artifact and the comment names
+each file beside the group's functions and links the run: GitHub shows no
+image from an artifact in a comment.
+
+With `flamegraph-branch` set, `comment` shows the flamegraph of the group whose
+cycles changed most in the comment itself, right under the table, links the
+others, and adds the same section to its job summary. Only `comment` takes it,
+in a job that runs no code from the pull request: never give `contents: write`
+to the job that runs the PR's build, which is why the main Action has no such
+input. So the inline image needs the two-job (or two-workflow) setup. For PRs
+from branches of your repository, one `pull_request` workflow:
+
+```yaml
+# .github/workflows/cycles.yml
+name: Cycles
+on: pull_request
+permissions: {}
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read                  # all the PR's build can get
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: luongthanhtung03/ckb-cycles-action@v1
+        with:
+          build: make build
+          comment: false
+          fail-above: 5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}       # a crossed threshold still gets its comment
+        with:
+          name: cycle-report
+          path: |
+            ${{ runner.temp }}/ckb-cycles/comment.md
+            ${{ runner.temp }}/ckb-cycles/head.json
+            ${{ runner.temp }}/ckb-cycles/base.json
+          if-no-files-found: ignore
+          retention-days: 1
+  comment:
+    needs: report
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: write                 # the flamegraph branch: this job only
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: download
+        continue-on-error: true       # no artifact: the build failed before the report
+        with:
+          name: cycle-report
+          path: ${{ runner.temp }}/cycle-report
+      - if: steps.download.outcome == 'success'
+        uses: luongthanhtung03/ckb-cycles-action/comment@v1
+        with:
+          markdown: ${{ runner.temp }}/cycle-report/comment.md
+          flamegraph-branch: ckb-cycles-flamegraphs
+          base-report: ${{ runner.temp }}/cycle-report/base.json
+          head-report: ${{ runner.temp }}/cycle-report/head.json
+```
+
+For PRs from forks, upload the same three files in `cycles.yml` above and give
+the `workflow_run` job `contents: write` and the same three inputs.
+
+What it does, and why it is safe in the job that holds a write token:
+
+- The SVGs are not taken from the PR's job. That job hands over the two report
+  JSONs (data, as the markdown is: regular files of at most 32 MiB), and the
+  comment job renders the flamegraphs with this Action's own ckb-cycles,
+  installed from npm at the version `package-lock.json` pins (install scripts
+  off), in a step with no token. Every name in them is escaped by the
+  renderer, and before anything is committed each file is checked against
+  what the renderer writes ([`comment/check-svg.mjs`](comment/check-svg.mjs)):
+  a file name of letters, digits, `.`, `_` and `-`; at most 1 MiB and 40
+  files; only the `svg`, `g`, `rect`, `text` and `title` elements with the
+  renderer's own attributes; no script, `foreignObject`, image, link, event
+  handler, `url(…)`, entity, comment or DOCTYPE. One file that fails stops
+  them all.
+- They go to `flamegraph-branch` under `pr-<number>/<head sha>/`, through the
+  Git data API (blobs, a tree, a commit, a fast-forward of the branch): no
+  checkout, no git credentials on disk. A branch that does not exist is
+  created with no history (an orphan). The default branch is refused, and so
+  is a branch with anything but `pr-<n>/` directories at its root, so a typo
+  cannot write into your code. Each push gets its own directory, so no cached
+  image of an older push is shown.
+- A token that cannot write (no `contents: write`, or a fork's PR under
+  `pull_request`) gets a warning, and the comment is posted without the image.
+  So is a comment that would pass GitHub's size limit with the section.
+- The image is embedded from
+  `https://raw.githubusercontent.com/<owner>/<repo>/<branch>/pr-<n>/<sha>/<file>.svg`,
+  served as `image/svg+xml`, which GitHub's image proxy passes. The proxy
+  fetches without credentials, so in a private repository the image does not
+  show: use it in public repositories.
+- The branch keeps every push's flamegraphs (a few hundred KB each). Delete old
+  `pr-<n>/` directories, or the whole branch, when you like: the next run
+  creates it again.
+
 ## Inputs
 
 | Input | Default | |
@@ -170,6 +277,7 @@ own branches, so the build never shares a runner with the comment token.
 | `allow-removed` | `false` | with a threshold set, do not fail on base groups with nothing in the head to compare against (removed, renamed, moved, or not built on the base) |
 | `allow-changed-inputs` | `false` | with a threshold set, do not fail on a scenario whose inputs changed (mock, transaction file or cycles.json entry); its groups are still not compared |
 | `toolchain` | (none) | shell command whose output each report's manifest records (e.g. `rustc -V`), run after the build in both checkouts |
+| `flamegraph-artifact` | `ckb-cycles-flamegraphs` | name of the workflow artifact the differential flamegraphs go in (one SVG of base against head per group both reports profiled); the comment names each file beside the group's functions and links the run. Empty: none written. Give each use of the Action in a workflow its own name |
 | `comment` | `true` | post or update the sticky comment |
 | `title` | `Cycle report` | the comment's heading |
 | `github-token` | `github.token` | needs `pull-requests: write` |
@@ -181,17 +289,23 @@ own branches, so the build never shares a runner with the comment token.
 | Output | |
 |---|---|
 | `report` | path to the head report (JSON) |
+| `base-report` | path to the base report (JSON); with `report`, what `comment`'s `flamegraph-branch` renders from |
 | `markdown` | path to the comment's markdown |
+| `flamegraphs` | directory of the differential flamegraphs (empty when none were written) |
 | `failed` | `"true"` when the diff crossed a threshold, a head scenario could not run, or (with a threshold set) a base scenario could not run, a report has errors, a base group has nothing to compare against, a scenario's inputs changed, or the two reports name another ckb-debugger or CKB-VM version |
 
 The markdown is at `$RUNNER_TEMP/ckb-cycles/comment.md` whenever the diff ran,
-also when a threshold then fails the step (whose outputs may not be set then).
+also when a threshold then fails the step (whose outputs may not be set then);
+the reports beside it are `head.json` and `base.json`.
 
 ### `comment` inputs
 
 `markdown` (required: the file), `pr` (default: the event's pull request),
 `head-sha`, `head-owner`, `head-branch` (default: the `workflow_run` event's),
-`max-bytes` (default and most 262144), `github-token` (default: the workflow token).
+`max-bytes` (default and most 262144), `flamegraph-branch`, `base-report` and
+`head-report` (off by default, see
+[above](#the-flamegraph-in-the-comment-flamegraph-branch)), `github-token`
+(default: the workflow token; needs `contents: write` too with `flamegraph-branch`).
 
 ## Permissions
 
@@ -200,6 +314,7 @@ also when a threshold then fails the step (whose outputs may not be set then).
 | one-job setup | `contents: read`, `pull-requests: write` |
 | measuring job (two-workflow setup) | `contents: read` |
 | `workflow_run` comment job | `actions: read` (download the other run's artifact), `pull-requests: write` |
+| comment job with `flamegraph-branch` | `contents: write` as well (never in the job that runs the build) |
 
 Only a comment posted by the token's own account (`github-actions[bot]` for the
 default token) is updated; one by anyone else that starts with the marker is
@@ -227,7 +342,9 @@ matched by code hash or out point. For Rust ckb-testtool projects,
 per-function diffs are in the
 [ckb-cycle-tools README](https://github.com/luongthanhtung03/ckb-cycle-tools#readme)
 and its [Action guide](https://github.com/luongthanhtung03/ckb-cycle-tools/blob/main/action/README.md).
-[`fixture/`](fixture) here is a minimal working example: three mocks, no build.
+[`fixture/`](fixture) here is a minimal working example: three mocks, no build
+(and in `fixture/flame/`, two reports with a profile, from which the self-test
+renders the differential flamegraphs).
 
 ## Limits
 

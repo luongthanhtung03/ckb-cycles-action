@@ -3,7 +3,8 @@ name: Self-test
 # Runs this repository's action.yml (uses: ./) against fixture/: three ckb-debugger
 # mock transactions with their lock script inline (two accept, one rejects with
 # exit 5), so nothing is built. On a pull request the base is measured too and,
-# for a PR from a branch of this repository, the sticky comment is posted.
+# for a PR from a branch of this repository, the sticky comment is posted. The
+# flamegraphs job renders the differential flamegraphs from fixture/flame/.
 on:
   push:
   pull_request:
@@ -41,10 +42,16 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ steps.cycles.outputs.report }}
+          BASE_REPORT: ${{ steps.cycles.outputs.base-report }}
           MARKDOWN: ${{ steps.cycles.outputs.markdown }}
           FAILED: ${{ steps.cycles.outputs.failed }}
+          FLAMEGRAPHS: ${{ steps.cycles.outputs.flamegraphs }}
         run: |
           test "$FAILED" = false || { echo "::error::failed is '$FAILED', expected false"; exit 1; }
+          # The fixture's binaries have no symbols: no profile, so no flamegraph and no upload.
+          test -z "$FLAMEGRAPHS" || { echo "::error::flamegraphs is '$FLAMEGRAPHS', expected empty"; exit 1; }
+          node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$BASE_REPORT" \
+            || { echo "::error::base-report '$BASE_REPORT' is not a report"; exit 1; }
           test "$(head -n 1 "$MARKDOWN")" = '<!-- ckb-cycles-report -->'
           for name in "light spend" "heavy spend" "empty args rejected"; do
             grep -q "$name" "$MARKDOWN" || { echo "::error::'$name' is not in the markdown"; exit 1; }
@@ -84,6 +91,50 @@ jobs:
         env:
           FAILED: ${{ steps.cycles.outputs.failed }}
         run: test "$FAILED" = true || { echo "::error::failed is '$FAILED', expected true"; exit 1; }
+
+  # The differential flamegraphs from two reports with a profile (fixture/flame/), with
+  # the ckb-cycles package.json pins, as action/comment's flamegraph-branch renders
+  # them: the same install (npm ci in the Action's folder, no install scripts), the
+  # same diff command, then check-svg.mjs on the result. No token, nothing written to
+  # any branch, nothing posted.
+  flamegraphs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install ckb-cycles
+        shell: bash
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Render and check the flamegraphs
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          out=$(mktemp -d "$RUNNER_TEMP/ckb-flame.XXXXXXXX")
+          url="https://raw.githubusercontent.com/$REPO/self-test/pr-0/$SHA"
+          node node_modules/ckb-cycle-tools/dist/cli.js diff fixture/flame/base.json fixture/flame/head.json \
+            --flamegraph "$out" --flamegraph-embed "$url" > /dev/null
+          ls -l "$out"
+          svgs=("$out"/*.svg)
+          test "${#svgs[@]}" = 2 || { echo "::error::expected 2 flamegraphs, got ${#svgs[@]}"; exit 1; }
+          # The most changed group (heavy spend) is the image, the other one a link.
+          grep -q "^!\[Differential flamegraph of the group whose cycles changed most\]($url/heavy_spend-[0-9a-f]*__input.0.lock.svg)$" "$out/embed.md" \
+            || { echo "::error::embed.md does not show heavy spend's flamegraph"; cat "$out/embed.md"; exit 1; }
+          grep -q "light_spend-[0-9a-f]*__input.0.lock.svg" "$out/embed.md"
+          node comment/check-svg.mjs "$out"
+          cat "$out/embed.md" >> "$GITHUB_STEP_SUMMARY"
+          # And the checker refuses what the renderer never writes.
+          bad=$(mktemp -d "$RUNNER_TEMP/ckb-bad.XXXXXXXX")
+          printf '<svg xmlns="http://www.w3.org/2000/svg" width="1"><script>alert(1)</script></svg>' > "$bad/x.svg"
+          if node comment/check-svg.mjs "$bad"; then echo "::error::check-svg.mjs passed a <script>"; exit 1; fi
 
   # The comment half refuses a file that is not a cycle report, with a warning and
   # no API call: it needs no token and no pull request.
