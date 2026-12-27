@@ -36,6 +36,8 @@ transaction the lock rejects):
 
 ## Use it (pull requests from branches of your repository)
 
+New to it? [docs/setup-guide.md](docs/setup-guide.md) adds it to a ckb-script-templates project in four steps.
+
 ```yaml
 # .github/workflows/cycles.yml
 name: Cycles
