@@ -10,7 +10,7 @@ result changed (it accepted and now rejects, or the reverse) is listed first,
 in bold. Thresholds can fail the check.
 
 It runs `ckb-cycles` from [ckb-cycle-tools](https://github.com/luongthanhtung03/ckb-cycle-tools),
-installed from npm at a pinned version (1.9.0, with every dependency locked by
+installed from npm at a pinned version (1.9.2, with every dependency locked by
 `package-lock.json`). Each `v1.x.y` release of this Action says which
 ckb-cycle-tools it runs; `v1` moves to the latest of them.
 

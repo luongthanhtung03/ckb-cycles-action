@@ -108,7 +108,7 @@ the variable `CKB_CYCLES_MOCKS` is set, and does nothing otherwise.
    ```make
    # Cycle report: the tests leave each transaction they verify as a mock,
    # and `ckb-cycles scan` turns the mocks into cycles.json.
-   CKB_CYCLES ?= npx -y -p ckb-cycle-tools@1.9.0 ckb-cycles
+   CKB_CYCLES ?= npx -y -p ckb-cycle-tools@1.9.2 ckb-cycles
    CYCLES_MOCKS := target/ckb-cycles
 
    cycles-config: build

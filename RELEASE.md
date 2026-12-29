@@ -97,6 +97,16 @@ Prepared locally (commits on `main`, not pushed). Nothing below has been run.
    > scenario's own binaries: regenerate cycles.json made by an older scan.
    > No input or output removed or changed.
 
+## v1.1.1: ckb-cycle-tools 1.9.2 (fixes)
+
+Runs ckb-cycle-tools 1.9.2 from npm. The flamegraph header shows the same
+measured totals as the table (1.9.1). The comment job shows `&commat;` and
+`&num;` in a report as text, so a hostile pull request's report cannot ping a
+user or team or link an issue through it, and long function lists in a report
+no longer slow the comment job (1.9.2). The examples give the comment job
+`timeout-minutes: 10`. No input or output removed or changed. Same steps as
+v1.1.0 with the version numbers changed.
+
 ## Later releases
 
 1. Bump ckb-cycle-tools in `package.json` to the new exact version, then
