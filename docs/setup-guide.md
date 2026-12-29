@@ -355,6 +355,7 @@ jobs:
     needs: report
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pull-requests: write
       contents: write                 # the flamegraph branch: this job only

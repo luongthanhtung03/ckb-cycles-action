@@ -123,6 +123,7 @@ jobs:
   comment:
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read                   # the other run's artifact
       pull-requests: write
@@ -208,6 +209,7 @@ jobs:
     needs: report
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pull-requests: write
       contents: write                 # the flamegraph branch: this job only
