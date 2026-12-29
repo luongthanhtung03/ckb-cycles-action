@@ -12,7 +12,9 @@ file, and a pull request to try it.
 
 - A ckb-script-templates workspace with at least one contract in `contracts/`
   and its test in `tests/src/tests.rs` (what `make generate` writes).
-- `make build` and `make test` pass on your machine (Linux or macOS). That
+- `make build` and `make test` pass on your machine (Linux or macOS; on
+  Windows, inside WSL Ubuntu 24.04, in the WSL home folder rather than under
+  `/mnt/c`, where the template's scripts lose their executable bit). That
   needs:
   - Rust with the `riscv64imac-unknown-none-elf` target (`make prepare` adds
     it);
@@ -22,7 +24,13 @@ file, and a pull request to try it.
     (Ubuntu 24.04 gives clang 18, which works); without `llvm` the build stops
     with `Cannot find clang of version 16+!`;
   - a C compiler for ckb-testtool (`build-essential`).
-- Node.js 20 or later (for `npx`).
+- To create a new workspace: `cargo-generate` (`cargo install cargo-generate`,
+  or a prebuilt binary from its
+  [releases](https://github.com/cargo-generate/cargo-generate/releases), which
+  is much faster than building it).
+- Node.js 20 or later (for `npx`). Ubuntu 24.04's own `nodejs` package is 18,
+  too old: install a newer one with [nvm](https://github.com/nvm-sh/nvm) or
+  your usual Node.js source.
 - For the local table in step 2 only: `ckb-debugger` on your PATH. On Linux
   x86_64:
 
@@ -248,6 +256,10 @@ change in the [video script](video-script.md#the-change-for-step-4)), with
 >
 > </details>
 
+Your numbers can differ from these by a few cycles: they depend on the exact
+Rust and clang that built the contract (a fresh build on 30 Dec gave 7,189 and
+167,228; the change, +160,039, was the same).
+
 What each column means:
 
 | Column | Meaning |
@@ -292,10 +304,10 @@ explains the split.
 `@v1` moves to each new `v1.x.y`. To pin one release, use its commit:
 
 ```bash
-git ls-remote https://github.com/luongthanhtung03/ckb-cycles-action 'refs/tags/v1.1.0^{}'
+git ls-remote https://github.com/luongthanhtung03/ckb-cycles-action 'refs/tags/v1.1.1^{}'
 ```
 
-and write `uses: luongthanhtung03/ckb-cycles-action@<that sha> # v1.1.0`
+and write `uses: luongthanhtung03/ckb-cycles-action@<that sha> # v1.1.1`
 (and the same sha for `ckb-cycles-action/comment@<that sha>`, if you use it).
 
 ### The flamegraph in the comment
